@@ -25,6 +25,7 @@ function seedCloud(){
  }
 }
 function toggleCloud(){
+ clearPapers();
  if(!spread&&!target){
   cloudShift.factor=clamp(Math.min(width/(width<650?690:1280),height/910)/zoom,.27,1)
  }
