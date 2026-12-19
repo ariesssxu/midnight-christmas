@@ -22,8 +22,10 @@ body:not(.active) canvas{cursor:none}
 button:disabled{opacity:.4}
 @media(max-width:470px){nav{flex-wrap:wrap;width:min(343px,96vw);justify-content:center;border-radius:20px}}
 </style>
-<img id="scene" hidden alt="A Christmas tree glowing above a snowy alpine lake" src="data:image/webp;base64,PANORAMA_DATA">
-<canvas aria-label="Drag the landscape to look around, drag the tree to orbit, pinch to zoom, tap for gifts"></canvas>
+<img id="scene" hidden alt="A Christmas tree glowing in a snowy mountain clearing" src="data:image/webp;base64,PANORAMA_DATA">
+<img hidden id="boughs" alt="" src="data:image/webp;base64,BRANCH_DATA">
+<img hidden id="jewels" alt="" src="data:image/webp;base64,GLASS_DATA">
+<canvas aria-label="Drag anywhere to orbit the fir, pinch to zoom, tap the star for stardust or branches for gifts"></canvas>
 <nav aria-label="Wallpaper controls">
 <button id="minus" aria-label="Zoom out">−</button>
 <button id="reset" aria-label="Reset view">Reset</button>
@@ -42,17 +44,16 @@ let width,height,zoom,left,offsetY,minimum,maximum,elapsed=0,last=0,timer,frame;
 let paused=matchMedia('(prefers-reduced-motion: reduce)').matches,snowing=true;
 const random=Math.random;
 function clamp(value,min,max){return Math.max(min,Math.min(max,value))}
-// The orbit places the eye in world space. The heading and tilt independently
-// control where it looks, so looking away never moves the tree or the gifts.
+// Every camera pose looks at the same point on the trunk.
 const focal=960, range=960, centerX=1450, centerY=452;
-let orbit=0,heading=0,elevation=.045,tilt=.045;
+let orbit=0,elevation=.045;
 let eye,forward,right,up,backdropKey='';
 const landscape=document.createElement('canvas');
 const land=landscape.getContext('2d');
 function updateCamera(){
  const horizontal=range*Math.cos(elevation);
  eye={x:horizontal*Math.sin(orbit),y:225+range*Math.sin(elevation),z:horizontal*Math.cos(orbit)};
- const c=Math.cos(heading),s=Math.sin(heading),ct=Math.cos(tilt),st=Math.sin(tilt);
+ const c=Math.cos(orbit),s=Math.sin(orbit),ct=Math.cos(elevation),st=Math.sin(elevation);
  right=[c,0,-s];forward=[-s*ct,-st,-c*ct];up=[-s*st,ct,-c*st];
 }
 function view(p){
@@ -73,6 +74,11 @@ function overTree(x,y){
  const t=(y-tip.y)/(base.y-tip.y);
  return t>-.1&&t<1.06&&Math.abs(x-tip.x-(base.x-tip.x)*t)<Math.max(46,186*t)*mid.scale
 }
+let pendingView=0;
+function queueView(){
+ if(pendingView)return;
+ pendingView=requestAnimationFrame(()=>{pendingView=0;positionScene()})
+}
 function positionScene(){
  updateCamera();
  minus.disabled=zoom<=minimum+.00001;
@@ -86,88 +92,52 @@ function home(){
  resetView(true)
 }
 function resetView(resetAngles){
- if(resetAngles){orbit=heading=0;tilt=elevation=.045}
- zoom=Math.min(height/860,width/420);
- left=width*(width<height?.5:.76)-centerX*zoom;
+ if(resetAngles){orbit=0;elevation=.045}
+ zoom=Math.min(height/650,width/425);
+ left=width*.5-centerX*zoom;
  offsetY=height*.5-centerY*zoom;
  positionScene()
 }
-function magnify(factor,x=width/2,y=height/2,dx=0,dy=0){
- const next=clamp(zoom*factor,minimum,maximum);
- left=x-(x-dx-left)*next/zoom;
- offsetY=y-(y-dy-offsetY)*next/zoom;
- zoom=next;
- left=clamp(left,width*.08-centerX*zoom,width*.92-centerX*zoom);
- offsetY=clamp(offsetY,height*.1-centerY*zoom,height*.9-centerY*zoom);
- positionScene()
+function frameTree(){
+ left=width*.5-centerX*zoom;
+ offsetY=height*.5-centerY*zoom
 }
-function snowbank(){
- const shore=[];
- for(let i=0;i<160;i++){
-  const a=i*TAU/160;
-  const radius=465+80*Math.sin(3*a)+26*Math.cos(7*a)+12*Math.cos(13*a);
-  shore.push(view(polar(a,radius,0)))
- }
- // Clip the shore at the near plane when the viewer faces open water.
- const boundary=[];
- for(let i=0;i<shore.length;i++){
-  const a=shore[i],b=shore[(i+1)%shore.length];
-  if(a.d>=5)boundary.push(screen(a));
-  if((a.d<5)!==(b.d<5)){
-   const t=(5-a.d)/(b.d-a.d);
-   boundary.push(screen({u:a.u+(b.u-a.u)*t,v:a.v+(b.v-a.v)*t,d:5}))
-  }
- }
- if(!boundary.length)return;
- const foot=project({x:0,y:0,z:0});
- land.beginPath();
- for(const p of boundary)land.lineTo(p.x,p.y);
- land.closePath();
- const gradient=land.createLinearGradient(0,foot.y-100,0,foot.y+170);
- gradient.addColorStop(0,'#b0d4ee');gradient.addColorStop(.25,'#83afd8');
- gradient.addColorStop(.6,'#517fac');gradient.addColorStop(1,'#233f68');
- land.fillStyle=gradient;land.lineWidth=4;land.strokeStyle='#345887';land.stroke();land.fill();
- land.save();land.clip();
- for(const p of crystals){
-  const q=project(p);
-  if(q.z>range-20)continue;
-  land.fillStyle=p.tint;
-  land.fillRect(q.x,q.y,p.r*q.scale,.65*q.scale)
- }
- land.restore()
+function magnify(factor){
+ zoom=clamp(zoom*factor,minimum,maximum);
+ frameTree();positionScene()
 }
-const crystals=Array.from({length:4500},()=>({x:random()*1100-550,y:0,z:random()*1100-550,r:1+random()*3,tint:random()<.5?'#ebf8ff50':'#183e691c'}));
 function paintLandscape(){
- const key=[width,height,zoom,left,offsetY,heading,tilt,orbit,elevation].join(',');
+ const key=[width,height,zoom,orbit,elevation].join(',');
  if(key===backdropKey)return;
  backdropKey=key;
- const ratio=Math.min(1.5,devicePixelRatio||1,2600/width);
+ const ratio=Math.min(1.6,devicePixelRatio||1,3000/width);
  const w=Math.round(width*ratio),h=Math.round(height*ratio);
  if(landscape.width!==w||landscape.height!==h){landscape.width=w;landscape.height=h}
- land.setTransform(1,0,0,1,0,0);
- const sky=land.createLinearGradient(0,0,0,h);
- sky.addColorStop(0,'#03152e');sky.addColorStop(1,'#03172a');
- land.fillStyle=sky;land.fillRect(0,0,w,h);
  const sw=image.naturalWidth,sh=image.naturalHeight;
- const horizon=(offsetY+(centerY-focal*Math.tan(tilt))*zoom)*ratio;
- const period=sw-66;
- // Inverse cylindrical projection. Overlap both ends to hide the wrap.
- for(let x=0;x<w;x+=1){
-  const ray=(x/ratio-left-centerX*zoom)/(focal*zoom);
-  const a=Math.atan(ray*Math.cos(tilt));
-  const u=((.53+(a-heading)/TAU)%1+1)%1*period;
-  const stretch=zoom*ratio*1.87/Math.pow(Math.cos(a),.42);
-  const y=horizon-sh*.518*stretch;
-  const sampleWidth=Math.max(1,period/(TAU*focal*zoom*ratio*(1+ray*ray)));
-  land.drawImage(image,u,0,sampleWidth,sh,x,y,1,sh*stretch);
-  if(u<66){
-   land.globalAlpha=1-u/66;
-   land.drawImage(image,u+period,0,sampleWidth,sh,x,y,1,sh*stretch);
-   land.globalAlpha=1
+ const period=sw-80;
+ const relativeZoom=zoom/Math.min(height/650,width/425);
+ const footY=(offsetY+project({x:0,y:0,z:0}).y*zoom)*ratio;
+ const baseScale=Math.max(h/sh*1.05,w/(period*.83));
+ const scale=Math.max((h-footY+h*.073)/(sh*.22),baseScale*(1+.19*Math.log(Math.max(.56,relativeZoom))));
+ const span=period*scale;
+ const middle=((.466-orbit/TAU)%1+1)%1;
+ const top=Math.min(footY-h*.07-sh*scale*.78,h*.5-sh*scale*.525-h*(elevation-.045)*.39);
+ const y=clamp(top,h-sh*scale,0);
+ land.setTransform(1,0,0,1,0,0);
+ land.fillStyle='#07152b';land.fillRect(0,0,w,h);
+ // All azimuths use the same cylindrical panorama, including its overlap.
+ for(let start=w/2-middle*span-span;start<w;start+=span){
+  land.drawImage(image,0,0,period,sh,start,y,span+1,sh*scale);
+  if(start<0&&start+80*scale<0)continue;
+  for(let j=0;j<80;j++){
+   land.globalAlpha=(1+Math.cos(Math.PI*j/80))*.5;
+   land.drawImage(image,period+j,0,1,sh,start+j*scale,y,scale+1,sh*scale)
   }
+  land.globalAlpha=1
  }
- land.setTransform(zoom*ratio,0,0,zoom*ratio,left*ratio,offsetY*ratio);
- snowbank()
+ const vignette=land.createRadialGradient(w*.5,h*.46,h*.13,w*.5,h*.5,Math.hypot(w,h)*.55);
+ vignette.addColorStop(0,'#07163510');vignette.addColorStop(1,'#0208179c');
+ land.fillStyle=vignette;land.fillRect(0,0,w,h)
 }
 let lastFit;
 function resize(){
@@ -175,8 +145,8 @@ function resize(){
  const ratio=Math.min(devicePixelRatio||1,1.6,3200/width);
  canvas.width=Math.round(width*ratio);canvas.height=Math.round(height*ratio);
  ctx.setTransform(ratio,0,0,ratio,0,0);
- minimum=Math.min(height/1100,width/610);
- maximum=Math.min(height/860,width/420)*3;
+ minimum=Math.min(height/1050,width/610);
+ maximum=Math.min(height/650,width/425)*3;
 
  flakes.length=0;
  for(let i=0;i<Math.min(650,100+width*height/5200);i++){
@@ -185,94 +155,91 @@ function resize(){
  }
  if(!zoom)resetView(false);
  else{
-  const ratio=Math.min(height/860,width/420)/lastFit;
+  const ratio=Math.min(height/650,width/425)/lastFit;
   zoom*=ratio;
-  left=width*(width<height?.5:.76)-centerX*zoom;
+  left=width*.5-centerX*zoom;
   offsetY=height*.5-centerY*zoom;
-  cloudShift.x=width*(width<height?0:-.26);cloudShift.y=0;
-  left+=spread*cloudShift.x;
   positionScene()
  }
- lastFit=Math.min(height/860,width/420);
+ lastFit=Math.min(height/650,width/425);
 }
 const TAU=Math.PI*2, parts=[],gifts=[];
-let turning=false;
+
 let seed=857;
 function rng(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296}
 function spot(c,x,y,r,fill){
  c.beginPath();c.arc(x,y,r,0,TAU);c.fillStyle=fill;c.fill()
 }
-// A small cluster of snowy needles for the end of each 3D twig.
-function tuft(index){
- const tile=document.createElement('canvas');
- tile.width=180;tile.height=120;
- const c=tile.getContext('2d');
- for(let j=0;j<45;j++){
-  const x=20+rng()*132,y=36+Math.abs(90-x)*.22+rng()*15;
-  const dx=(x-90)*.28,dy=14+rng()*27;
-  for(let k=0;k<32;k++){
-   const t=rng();
-   c.beginPath();c.moveTo(x+dx*t,y+dy*t);
-   c.lineTo(x+dx*t+rng()*22-11+dx*.3,y+dy*t+4+rng()*13);
-   c.strokeStyle=['#061829','#0d2a32','#143641','#295260','#406579'][Math.floor(rng()*5)];
-   c.lineWidth=1+rng()*2;c.stroke()
-  }
- }
- if(index%4!==0){
-  for(let j=0;j<34;j++){
-   const x=22+rng()*134,y=31+Math.abs(90-x)*.3+rng()*10,r=6+rng()*12;
-   const grad=c.createLinearGradient(x,y-r,x,y+r);
-   grad.addColorStop(0,'#d5eaff');grad.addColorStop(.45,'#91b5d9');grad.addColorStop(1,'#345371');
-   spot(c,x,y,r,grad)
-  }
- }
- return tile
-}
-const needles=Array.from({length:12},(_,i)=>tuft(i));
 function polar(a,r,y){return {x:Math.sin(a)*r,y,z:Math.cos(a)*r}}
+const boughs=document.querySelector('#boughs');
+const jewels=document.querySelector('#jewels');
+function atlas(sheet,index,x,y,w,h){
+ const sw=sheet.naturalWidth/2,sh=sheet.naturalHeight/2;
+ ctx.drawImage(sheet,index%2*sw,Math.floor(index/2)*sh,sw,sh,x,y,w,h)
+}
 function plant(){
- for(let level=0;level<17;level++){
-  const f=level/16,radius=12+147*f,height=420-334*f,count=9+Math.floor(f*12);
+ for(let row=0;row<23;row++){
+  const f=row/22, y=428-356*f, count=8+Math.floor(13*f);
+  const phase=row*2.39996;
+  const radius=(8+138*f**.94)*(1-.066*(row%3));
   for(let j=0;j<count;j++){
-   const a=TAU*(j+rng()*.6)/count+level*2.4;
-   const length=radius*(.74+.26*rng());
-   const drop=(16+f*25)*(.6+rng()*.6);
-   for(let k=1;k<=5;k++){
-    const u=k/5;
-    const pos=polar(a+rng()*.09,length*u,height-drop*u*u+rng()*9);
-    parts.push({...pos,type:'pine',size:(24+f*56)*(1.32-.54*u),texture:needles[Math.floor(rng()*12)],a});
+   const a=phase+TAU*(j+.42*rng())/count;
+   const span=radius*(.88+.18*rng());
+   const size=(17+f*58)*(.9+.26*rng());
+   for(let layer=0;layer<2;layer++){
+    const r=span*(layer?.88:.47);
+    const pos=polar(a,r,y-(layer?1:0)*(6+18*f)+rng()*9);
+    parts.push({...pos,a,size:size*(layer?1:1.23),type:'pine',variant:Math.floor(rng()*2),slope:rng()*.24-.12})
    }
   }
  }
- for(let i=0;i<590;i++){
-  const f=.035+.96*Math.sqrt(rng()),a=TAU*rng();
-  const pos=polar(a,(9+154*f)*(.78+.24*rng()),433-f*379+7*rng());
-  parts.push({...pos,type:i%6===0?'ornament':'light',radius:3+4*f,phase:rng()*TAU,red:rng()<.6})
+ // Evenly staggered glass ornaments and tiny independent fairy lights.
+ for(let i=0;i<77;i++){
+  const f=.115+.862*Math.sqrt((i+.5)/77);
+  const a=i*2.39996;
+  parts.push({...polar(a,7+151*f,432-382*f),type:'ornament',
+    radius:(4.5+f*5.2)*(.76+.43*rng()),variant:[2,3,1,2,1,3,2][i%7]})
  }
- for(let i=0;i<370;i++){
-  const f=.04+.95*i/370;
-  parts.push({...polar(f*TAU*6.25,5+147*f,428-367*f),type:'light',strand:true,phase:f*44})
+ for(let i=0;i<895;i++){
+  const f=.03+.96*Math.sqrt(rng()),a=rng()*TAU;
+  parts.push({...polar(a,(9+157*f)*(.71+.3*rng()),432-383*f),type:'light',phase:rng()*TAU,bright:rng()<.12})
  }
-
+ for(let j=0;j<6;j++){
+  const count=90+j*42;
+  for(let i=0;i<count;i++){
+   const a=i*TAU/count+j*1.37;
+   const f=.116+j*.153+(.023+.005*j)*Math.sin(a*4+j*2.4);
+   parts.push({...polar(a,11+155*f,432-378*f),type:'bead',large:i%7===0,phase:a*3+j})
+  }
+ }
+}
+function pine(item,p){
+ const side=Math.sin(item.a-orbit);
+ const s=item.size*p.scale;
+ const w=s*(.85+.49*Math.abs(side));
+ ctx.save();ctx.translate(p.x,p.y);
+ ctx.rotate(item.slope+side*.09);
+ if(side<0)ctx.scale(-1,1);
+ atlas(boughs,item.variant+2,-w*.5,-s*.42,w,s*.78);
+ if(Math.abs(side)>.35){
+  ctx.globalAlpha*=clamp((Math.abs(side)-.35)*2.4,0,1);
+  atlas(boughs,item.variant,-w*.58,-s*.54,w*1.2,s*1.08)
+ }
+ ctx.restore()
+}
+function drawStar(){
+ ctx.save();ctx.globalCompositeOperation='lighter';
+ shine(gold,0,0,90,.32+.05*Math.cos(elapsed*1.2));
+ shine(white,0,0,43,.32);
+ ctx.restore();atlas(jewels,0,-29,-30,58,58);
+ shine(white,0,0,16,.65);ctx.globalAlpha=1;
+ glint(0,0,13+3*Math.sin(elapsed*2),.9)
 }
 function shadow(x,y,w,h,alpha){
  ctx.save();ctx.translate(x,y);ctx.scale(w,h);
  const g=ctx.createRadialGradient(0,0,0,0,0,1);
  g.addColorStop(0,'rgba(2,12,32,'+alpha+')');g.addColorStop(1,'rgba(2,12,32,0)');
  spot(ctx,0,0,1,g);ctx.restore()
-}
-function drawStar(p){
- shine(gold,p.x,p.y,78,.54+.1*Math.sin(2*elapsed));
- ctx.globalAlpha=1;
- for(let i=0;i<10;i++){
-  ctx.beginPath();ctx.moveTo(p.x,p.y);
-  for(let j=i;j<=i+1;j++){
-   const r=j%2?12:28,a=j*TAU/10;
-   ctx.lineTo(p.x+r*Math.sin(a),p.y-r*Math.cos(a))
-  }
-  ctx.fillStyle=i%2?'#ffd184':'#fffbe3';ctx.fill()
- }
- shine(white,p.x,p.y,12,.95);ctx.globalAlpha=1
 }
 function dropGifts(x,y){
  const height=clamp((452-y)/aim().scale+225,135,410);
@@ -337,13 +304,16 @@ function renderTree(dt){
  if(center.z>range-260||center.x+320*center.scale<-left/zoom||center.x-320*center.scale>(width-left)/zoom)return;
  const foot=project({x:0,y:0,z:0});
  const solid=1-clamp(spread*2.8,0,1);
- ctx.save();ctx.translate(foot.x,foot.y);ctx.scale(1,.23);
- shine(gold,0,0,255,.85*solid);ctx.restore();
- shadow(foot.x,foot.y,168,23,.84*solid);
+ ctx.save();ctx.translate(foot.x,foot.y);ctx.scale(1,.27);ctx.globalCompositeOperation="lighter";
+ shine(gold,0,0,245,.48*solid);ctx.restore();
+ shadow(foot.x,foot.y,158,17,.74*solid);
  ctx.globalAlpha=solid;
  const trunk=project({x:0,y:110,z:0});
  ctx.beginPath();ctx.moveTo(foot.x,foot.y);ctx.lineTo(trunk.x,trunk.y);
- ctx.lineWidth=18*foot.scale;ctx.strokeStyle='#30272b';ctx.stroke();
+ const bark=ctx.createLinearGradient(foot.x-8,foot.y,foot.x+8,foot.y);
+ bark.addColorStop(0,'#171523');bark.addColorStop(.32,'#544038');bark.addColorStop(1,'#1f1a22');
+ ctx.lineWidth=16*foot.scale;ctx.strokeStyle=bark;ctx.stroke();
+ shadow(foot.x,foot.y,37,4,.85*solid);
  ctx.globalAlpha=1;
  const queue=[];
  for(const g of gifts){
@@ -356,34 +326,31 @@ function renderTree(dt){
  for(const {item,p} of queue){
   const {x,y,scale}=p;
   ctx.globalAlpha=item.type?solid:1;
-  if(item.type==='bead'){
-   const shimmer=.5+.5*Math.cos(item.phase*5+elapsed*1.6);
-   spot(ctx,x,y,(item.large?3.3:1.15)*scale,'#ffe29c');
+  if(item.type==='pine'){
+   pine(item,p)
+  }else if(item.type==='bead'){
+   const shimmer=.5+.5*Math.sin(elapsed*1.8+item.phase);
+   spot(ctx,x,y,(item.large?1.68:.8)*scale,'#ffe0a3');
    if(item.large){
-    shine(gold,x,y,14,(.36+.36*shimmer)*solid);
-    glint(x,y,4+5*shimmer,solid)
+    shine(gold,x,y,11*scale,(.28+.3*shimmer)*solid);
+    shine(white,x,y,3.3*scale,solid)
    }
-  }else if(item.type==='pine'){
-   const w=item.size*scale;
-   ctx.save();ctx.translate(x,y);ctx.rotate(.33*Math.sin(item.a-orbit));
-   ctx.drawImage(item.texture,-w*.5,-w*.35,w,w*.67);ctx.restore()
   }else if(item.type==='light'){
-   const pulse=.5+.5*Math.sin(elapsed*2.3+item.phase);
-   shine(gold,x,y,item.strand?9:13+7*pulse,(.38+.32*pulse)*solid);
-   shine(white,x,y,3.1+pulse,.95*solid);ctx.globalAlpha=1;
+   const pulse=.55+.45*Math.sin(elapsed*1.8+item.phase);
+   shine(gold,x,y,(9+7*pulse)*scale,(.25+.23*pulse)*solid);
+   shine(white,x,y,(2.2+1.4*pulse)*scale,solid);
+   if(item.bright)glint(x,y,(2+7*pulse)*scale,pulse*solid)
   }else if(item.type==='ornament'){
-   const r=item.radius*scale*1.32;
-   if(item.phase<1.6){drawBow(x,y,r*1.25);continue}
-   const grad=ctx.createRadialGradient(x-r*.35,y-r*.45,.2,x,y,r);
-   grad.addColorStop(0,'#fff9df');grad.addColorStop(.28,item.red?'#db3b41':'#ffda88');
-   grad.addColorStop(1,item.red?'#550d22':'#744d28');spot(ctx,x,y,r,grad)
+   const r=item.radius*scale;
+   atlas(jewels,item.variant,x-r,y-r*1.2,2*r,2*r);
+   shine(white,x-r*.3,y-r*.56,r*.32,solid*.8);
   }else drawGift(item)
  }
  ctx.globalAlpha=1;
  if(solid>0){
   const star=project({x:0,y:447,z:0});
   ctx.save();ctx.translate(star.x,star.y);ctx.scale(solid,solid);
-  drawStar({x:0,y:0});glint(0,0,36+Math.sin(elapsed*2)*6,.72);ctx.restore()
+  drawStar();ctx.restore()
  }
  renderCloud()
 }
@@ -405,13 +372,9 @@ function draw(dt){
  if(spread!==oldSpread){
   const ease=t=>t*t*(3-2*t);
   const a=ease(oldSpread),b=ease(spread);
-  const focus=aim();
   const fx=cloudShift.factor;
-  const previousX=left+focus.x*zoom;
-  const previousY=offsetY+focus.y*zoom;
   zoom*=(1+(fx-1)*b)/(1+(fx-1)*a);
-  left=previousX+(b-a)*cloudShift.x-focus.x*zoom;
-  offsetY=previousY+(b-a)*cloudShift.y-focus.y*zoom;
+  frameTree();
   minus.disabled=zoom<=minimum+.00001;
   plus.disabled=zoom>=maximum-.00001;
  }
@@ -455,13 +418,13 @@ function controls(){
  timer=setTimeout(()=>{document.body.classList.remove('active')},2400);
 }
 document.onpointermove=controls;
-plus.onclick=()=>magnify(1.22,width/2,height/2);
-minus.onclick=()=>magnify(1/1.22,width/2,height/2);
+plus.onclick=()=>magnify(1.22);
+minus.onclick=()=>magnify(1/1.22);
 reset.onclick=home;
 canvas.onwheel=e=>{
  e.preventDefault();controls();
  const delta=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?height:1);
- magnify(Math.exp(clamp(-delta*(e.ctrlKey?.009:.0016),-.45,.45)),e.clientX,e.clientY);
+ magnify(Math.exp(clamp(-delta*(e.ctrlKey?.009:.0016),-.45,.45)));
 };
 const pointers=new Map();
 let moved=false,origin;
@@ -479,7 +442,6 @@ canvas.onpointerdown=e=>{
  origin={x:e.clientX,y:e.clientY};
  pointers.set(e.pointerId,origin);
  moved=pointers.size>1;
- turning=overTree((e.clientX-left)/zoom,(e.clientY-offsetY)/zoom);
 };
 canvas.onpointermove=e=>{
  if(!pointers.has(e.pointerId))return;
@@ -491,18 +453,11 @@ canvas.onpointermove=e=>{
  if(pointers.size===1){
   const dx=(after.x-before.x)/Math.max(260,focal*zoom);
   const dy=(after.y-before.y)/Math.max(260,focal*zoom);
-  if(turning){
-   orbit+=dx*2.6;
-   heading+=dx*2.6;
-   elevation=clamp(elevation+dy,-.085,.32);
-   tilt=elevation;
-  }else{
-   heading+=dx*1.4;
-   tilt=clamp(tilt-dy,-.32,.38)
-  }
+  orbit+=dx*2.6;
+  elevation=clamp(elevation+dy,-.09,.34);
   bursts.length=0;
-  positionScene();
- }else magnify(after.distance/before.distance,after.x,after.y,after.x-before.x,after.y-before.y);
+  updateCamera();queueView();
+ }else magnify(after.distance/before.distance);
 };
 canvas.onpointercancel=canvas.onlostpointercapture=e=>pointers.delete(e.pointerId);
 canvas.onpointerup=e=>{
@@ -531,7 +486,7 @@ document.onkeydown=e=>{
  if(e.key==='-')minus.click();
  if(e.key==='0')reset.click();
  if(e.target.tagName==='BUTTON')return;
- if(e.key==='ArrowLeft'||e.key==='ArrowRight'){heading+=e.key==='ArrowLeft'?.18:-.18;positionScene()}
+ if(e.key==='ArrowLeft'||e.key==='ArrowRight'){orbit+=e.key==='ArrowLeft'?.18:-.18;positionScene()}
  if(e.key.toLowerCase()==='g')toggleCloud();
  if(e.key==='Enter'){dropGifts(1450,360);paused=false;restart()}
  if(e.code==='Space'){e.preventDefault();motion.click()}
@@ -543,5 +498,6 @@ function start(){
  plant();seedCloud();resize();restart();
  window.onresize=resize;document.onvisibilitychange=restart;
 }
-if(image.complete)start();else image.onload=start;
+if([image,boughs,jewels].every(asset=>asset.complete))start();
+else window.addEventListener('load',start,{once:true});
 </script></html>

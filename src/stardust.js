@@ -1,11 +1,11 @@
 // Each point remembers the branch it belongs to and its place in a spiral galaxy.
 const scatterButton=document.querySelector('#scatter');
-const dust=[],swags=[];
-const cloudShift={x:0,y:0,factor:1};
+const dust=[];
+const cloudShift={factor:1};
 let spread=0,target=0,cloudTime=0;
-const rose=sprite('255,93,121'),aqua=sprite('90,224,255');
+const aqua=sprite('90,224,255');
 function seedCloud(){
- const colors=[gold,white,ice,rose,aqua];
+ const colors=[gold,white,ice,white,gold,aqua];
  for(const part of parts){
   const pine=part.type==='pine';
   for(let j=0;j<(pine?4:2);j++){
@@ -18,28 +18,14 @@ function seedCloud(){
     z:part.z+(rng()-.5)*(pine?part.size:5),
     angle,radius,lift:(rng()+rng()-1)*(80+radius*.38),
     phase:rng()*TAU,delay:rng()*.25,
-    tile:pine?colors[Math.floor(rng()*5)]:(part.red?rose:gold),
+    tile:pine?colors[Math.floor(rng()*5)]:(part.type==="light"?white:gold),
     size:1+size**4*4.7
    })
   }
  }
- for(let i=0;i<7;i++){
-  const f=.15+i*.13;
-  for(let j=0;j<260;j++){
-   const a=j*TAU/260;
-   const wave=Math.cos(a*5+i*1.6);
-   const y=431-376*f+wave*(7+11*f);
-   const p=polar(a,13+(431-y)*.42,y);
-   swags.push({...p,type:'bead',large:j%13===0,phase:a+i})
-  }
- }
- parts.push(...swags)
 }
 function toggleCloud(){
  if(!spread&&!target){
-  if(aim().z>range-260||Math.abs(left+aim().x*zoom-width/2)>width*.48)home();
-  cloudShift.x=width*.5-(left+aim().x*zoom);
-  cloudShift.y=height*.5-(offsetY+aim().y*zoom);
   cloudShift.factor=clamp(Math.min(width/(width<650?690:1280),height/910)/zoom,.27,1)
  }
  target=1-target;
@@ -82,18 +68,4 @@ function renderCloud(){
   }
  }
  ctx.restore()
-}
-function drawBow(x,y,r){
- ctx.save();ctx.translate(x,y);ctx.scale(r/10,r/10);
- for(const sign of [-1,1]){
-  ctx.save();ctx.scale(sign,1);
-  const red=ctx.createLinearGradient(0,-8,0,9);
-  red.addColorStop(0,'#ff9a7e');red.addColorStop(.3,'#db243a');red.addColorStop(.8,'#750d24');red.addColorStop(1,'#ff775a');
-  ctx.fillStyle=red;ctx.beginPath();ctx.moveTo(0,0);
-  ctx.lineTo(5,15);ctx.lineTo(8,11);ctx.lineTo(13,14);ctx.lineTo(4,-1);ctx.fill();
-  ctx.beginPath();ctx.moveTo(0,0);ctx.bezierCurveTo(12,-13,17,-8,14,4);
-  ctx.quadraticCurveTo(10,8,0,1);ctx.fill();
-  ctx.strokeStyle='#ffc781';ctx.lineWidth=.75;ctx.stroke();ctx.restore()
- }
- spot(ctx,0,0,3,'#ffcc71');ctx.restore()
 }
